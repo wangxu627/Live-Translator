@@ -53,6 +53,12 @@ class SttConfig(BaseModel):
     compute_type: str = "auto"
     cpu_threads: int = 0
     device: str = "auto"
+    # 本地模型根目录(包含 faster-whisper-<size>/ 子目录或直接是 snapshot 扁平目录)。
+    # 留空走 HuggingFace 默认缓存 (~/.cache/huggingface/hub/)。
+    models_dir: str = "models"
+    # 设为 null 表示让 faster-whisper 在 models_dir 下按模型名自行选择子目录;
+    # 也可显式指定单个模型路径。
+    download_root: str | None = None
 
 
 class VadConfig(BaseModel):
@@ -61,8 +67,14 @@ class VadConfig(BaseModel):
     min_speech_ms: int = 250
     max_silence_ms: int = 600
     padding_ms: int = 300
+    # 是否启用连续语音的时长上限强制切分。
+    # True: 达到 max_segment_ms 后立即切段; False: 仅依赖静音结束切段。
+    enforce_max_segment: bool = True
     # 连续语音无停顿时的强制切分上限,避免长时间不产出字幕
     max_segment_ms: int = 8000
+    # 调试用:开启后,每段切出来的语音段会被写到 wav 文件,便于人工听检切片效果
+    dump_segments: bool = False
+    dump_dir: str = "logs/vad_segments"
 
 
 class SubtitleConfig(BaseModel):
@@ -90,8 +102,12 @@ class OverlayConfig(BaseModel):
     position_x: int | None = None
     position_y: int | None = None
     width: int = 900
+    # 窗口高度(可通过拖拽边缘调整并持久化)。
+    height: int = 200
     always_on_top: bool = True
     font_family: str = "Microsoft YaHei"
+    # 是否显示原文。False 表示仅显示中文译文(默认),True 表示原文+译文双语。
+    show_original: bool = False
 
 
 class HistoryConfig(BaseModel):

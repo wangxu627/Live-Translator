@@ -18,12 +18,50 @@ _ORIGINAL_COLOR = "#ffffff"
 _TRANSLATED_COLOR = "#ffd866"
 
 
+def _escape(text: str) -> str:
+    return (text or "").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def render_items_html(items: List[OverlayItem], show_original: bool = False) -> str:
+    """把字幕条目渲染为 HTML(纯函数,便于测试)。
+
+    show_original=False 时仅显示中文译文;若某条译文为空则回退显示原文,避免空行。
+    show_original=True 时显示原文(白)+ 译文(黄)双语。
+    """
+    parts: List[str] = []
+    for it in items:
+        orig = _escape(it.original)
+        trans = _escape(it.translated)
+        if show_original:
+            lines = []
+            if orig:
+                lines.append(f'<span style="color:{_ORIGINAL_COLOR};">{orig}</span>')
+            if trans:
+                lines.append(f'<span style="color:{_TRANSLATED_COLOR};">{trans}</span>')
+            body = "<br/>".join(lines)
+        else:
+            # 仅中文:优先译文,译文为空时回退原文
+            text = trans or orig
+            color = _TRANSLATED_COLOR if trans else _ORIGINAL_COLOR
+            body = f'<span style="color:{color};">{text}</span>' if text else ""
+        if body:
+            parts.append(f'<p style="margin:2px 0;">{body}</p>')
+    return "".join(parts)
+
+
 class OverlayRenderer(QWidget):
-    def __init__(self, font_size: int = 26, font_family: str = "Microsoft YaHei", max_lines: int = 8):
+    def __init__(
+        self,
+        font_size: int = 26,
+        font_family: str = "Microsoft YaHei",
+        max_lines: int = 8,
+        show_original: bool = False,
+    ):
         super().__init__()
         self._font_size = font_size
         self._font_family = font_family
         self._max_lines = max_lines
+        self._show_original = show_original
         self._items: List[OverlayItem] = []
 
         self._text = QTextEdit()
@@ -50,16 +88,11 @@ class OverlayRenderer(QWidget):
         self._apply_style()
         self.set_items(self._items)
 
+    def set_show_original(self, show_original: bool) -> None:
+        self._show_original = show_original
+        self.set_items(self._items)
+
     def set_items(self, items: List[OverlayItem]) -> None:
-        self._items = list(items)[-self._max_lines :]
-        html_parts = []
-        for it in self._items:
-            orig = (it.original or "").replace("<", "&lt;").replace(">", "&gt;")
-            trans = (it.translated or "").replace("<", "&lt;").replace(">", "&gt;")
-            html_parts.append(
-                f'<p style="margin:2px 0;">'
-                f'<span style="color:{_ORIGINAL_COLOR};">{orig}</span><br/>'
-                f'<span style="color:{_TRANSLATED_COLOR};">{trans}</span></p>'
-            )
-        self._text.setHtml("".join(html_parts) if html_parts else "")
+        self._items = list(items)[-self._max_lines:]
+        self._text.setHtml(render_items_html(self._items, self._show_original))
         self._text.moveCursor(QTextCursor.End)

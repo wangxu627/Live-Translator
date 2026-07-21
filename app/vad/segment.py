@@ -24,6 +24,7 @@ class SpeechSegmentBuilder:
         min_speech_ms: int = 250,
         max_silence_ms: int = 600,
         padding_ms: int = 300,
+        enforce_max_segment: bool = True,
         max_segment_ms: int = 20000,
     ):
         self.vad = vad
@@ -31,6 +32,7 @@ class SpeechSegmentBuilder:
         self.min_speech_ms = min_speech_ms
         self.max_silence_ms = max_silence_ms
         self.padding_ms = padding_ms
+        self.enforce_max_segment = enforce_max_segment
         self.max_segment_ms = max_segment_ms
 
         self._speech: List[np.ndarray] = []
@@ -61,8 +63,12 @@ class SpeechSegmentBuilder:
                     return self._finalize()
             # else: ignore pure silence
 
-        # force-finalize very long utterances
-        if self._in_speech and self._speech_samples >= int(self.max_segment_ms / 1000.0 * self.sample_rate):
+        # Optional hard cap for continuous speech segments.
+        if (
+            self.enforce_max_segment
+            and self._in_speech
+            and self._speech_samples >= int(self.max_segment_ms / 1000.0 * self.sample_rate)
+        ):
             return self._finalize()
         return None
 

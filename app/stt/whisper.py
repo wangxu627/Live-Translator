@@ -7,6 +7,7 @@ runtime (important for tests and UI import).
 
 from __future__ import annotations
 
+import time
 from typing import Optional
 
 import numpy as np
@@ -99,16 +100,28 @@ class FasterWhisperProvider(STTProvider):
         if self._model is None:
             self.initialize()
         audio = segment.pcm.astype(np.float32) / 32768.0
+        audio_sec = float(audio.size / segment.sample_rate) if segment.sample_rate else 0.0
+        rms = float(np.sqrt(np.mean(audio ** 2))) if audio.size else 0.0
         # 跳过静音/近静音段:异常采集(data discontinuity)或纯静音会让 Whisper 在空内容上
         # 长时间空解码/幻觉,从而卡死整条管线。能量极低直接跳过。
-        if audio.size == 0 or float(np.sqrt(np.mean(audio ** 2))) < 0.005:
+        if audio.size == 0 or rms < 0.005:
+            logger.info(f"Skipping near-silent segment audio={audio_sec:.2f}s rms={rms:.5f}")
             return None
         try:
+            logger.info(
+                f"Transcribing segment audio={audio_sec:.2f}s rms={rms:.5f} "
+                f"beam={self.beam_size} language={self.language}"
+            )
+            started = time.perf_counter()
             segments_gen, info = self._model.transcribe(
                 audio,
                 language=self.language,
                 beam_size=self.beam_size,
-                vad_filter=True,            # 内置 Silero VAD 过滤段内静音,防止空解码卡死
+                # 外层已经在 SpeechSegmentBuilder 里用 Silero 切好了语音段,
+                # 关闭 faster-whisper 的内置 VAD 避免双重切分。
+                # 在某些 CUDA/cuDNN 版本组合下,内置 VAD 的预处理会卡住整条转写
+                # 路径(参见 docs/diagnose-pipeline.md §4 已知结论)。
+                vad_filter=False,
                 condition_on_previous_text=False,
             )
         except Exception as exc:  # noqa: BLE001
@@ -116,14 +129,25 @@ class FasterWhisperProvider(STTProvider):
             return None
 
         parts = [s.text for s in segments_gen if s.text]
+        elapsed = time.perf_counter() - started
+        rtf = elapsed / audio_sec if audio_sec else 0.0
         text = " ".join(p.strip() for p in parts).strip()
         if not text:
+            logger.info(
+                f"Whisper returned no text audio={audio_sec:.2f}s elapsed={elapsed:.2f}s rtf={rtf:.2f}"
+            )
             return None
 
         conf = float(getattr(info, "language_probability", 0.0) or 0.0)
+        language = getattr(info, "language", self.language) or self.language
+        preview = text if len(text) <= 120 else f"{text[:117]}..."
+        logger.info(
+            f"Transcribed segment audio={audio_sec:.2f}s elapsed={elapsed:.2f}s "
+            f"rtf={rtf:.2f} language={language} confidence={conf:.3f} text='{preview}'"
+        )
         return RecognitionResult(
             text=text,
-            language=getattr(info, "language", self.language) or self.language,
+            language=language,
             confidence=conf,
             begin_time=segment.start_time,
             end_time=segment.end_time,

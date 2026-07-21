@@ -1,23 +1,28 @@
 audio:
   sample_rate: 16000
-  chunk_duration: 1.0
+  chunk_duration: 0.2
   device_index: null
   channels: 1
 stt:
   provider: faster-whisper
-  model: large-v3
+  model: models/faster-whisper-small.en
   beam_size: 5
   language: en
-  compute_type: auto
+  compute_type: float16
   cpu_threads: 0
-  device: auto
+  device: cuda
+  models_dir: models
+  download_root: null
 vad:
   enabled: true
   threshold: 0.5
   min_speech_ms: 250
-  max_silence_ms: 600
+  max_silence_ms: 350
   padding_ms: 300
-  max_segment_ms: 8000
+  enforce_max_segment: true
+  max_segment_ms: 5000
+  dump_segments: true
+  dump_dir: logs/vad_segments
 subtitle:
   max_visible: 8
   dedup_enabled: true
@@ -36,11 +41,13 @@ overlay:
   font_size: 26
   opacity: 90
   max_lines: 8
-  position_x: 1270
-  position_y: 1172
+  position_x: 757
+  position_y: 577
   width: 900
+  height: 200
   always_on_top: true
   font_family: Microsoft YaHei
+  show_original: false
 history:
   enabled: true
   db_path: data/subtitles.db

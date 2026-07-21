@@ -37,6 +37,7 @@ from app.stt.manager import WhisperModelManager
 from app.subtitle.builder import SentenceBuilder
 from app.subtitle.dedup import is_duplicate
 from app.translation import create_translation_provider
+from app.utils.audio_dump import save_segment_wav
 from app.utils.logging import get_logger
 from app.vad.segment import SpeechSegmentBuilder
 from app.vad.silero import create_vad
@@ -77,6 +78,8 @@ class Pipeline:
         self._sentence_builder = None
         self._translation = None
         self._recent_originals: List[str] = []
+        # VAD dump 计数器:每次 _vad_stage 启动时归零
+        self._seg_dump_counter = 0
 
         # queues
         self._audio_q: asyncio.Queue = asyncio.Queue()
@@ -89,6 +92,10 @@ class Pipeline:
         if self._running:
             return
         self._running = True
+        try:
+            self.bridge.push(OverlayItem(original="Listening for speech...", translated=""))
+        except Exception as exc:  # noqa: BLE001
+            logger.error(f"Overlay placeholder push error: {exc}")
         self._thread = threading.Thread(target=self._thread_main, name="pipeline", daemon=True)
         self._thread.start()
         self._on_status("Running")
@@ -102,14 +109,41 @@ class Pipeline:
         # wait for the background thread to finish draining
         if self._thread is not None:
             self._thread.join(timeout=15)
+        try:
+            self.bridge.clear()
+        except Exception as exc:  # noqa: BLE001
+            logger.error(f"Overlay clear error: {exc}")
         self._on_status("Idle")
         self._on_log("Pipeline stopped")
 
     def apply_config(self, changes: Dict[str, Any]) -> None:
         """Hot-apply a subset of configuration changes from the settings dialog."""
+        a = self.config.audio
+        vad = self.config.vad
         stt = self.config.stt
         tr = self.config.translation
         ov = self.config.overlay
+        if "audio.chunk_duration" in changes:
+            a.chunk_duration = float(changes["audio.chunk_duration"])
+            # Rebuild chunking state so new duration applies immediately.
+            if self._buffer is not None:
+                self._buffer = AudioBuffer(
+                    sample_rate=a.sample_rate,
+                    chunk_duration=a.chunk_duration,
+                    channels=a.channels,
+                )
+        if "vad.max_silence_ms" in changes:
+            vad.max_silence_ms = int(changes["vad.max_silence_ms"])
+            if self._seg_builder is not None:
+                self._seg_builder.max_silence_ms = vad.max_silence_ms
+        if "vad.enforce_max_segment" in changes:
+            vad.enforce_max_segment = bool(changes["vad.enforce_max_segment"])
+            if self._seg_builder is not None:
+                self._seg_builder.enforce_max_segment = vad.enforce_max_segment
+        if "vad.max_segment_ms" in changes:
+            vad.max_segment_ms = int(changes["vad.max_segment_ms"])
+            if self._seg_builder is not None:
+                self._seg_builder.max_segment_ms = vad.max_segment_ms
         if "stt.model" in changes and changes["stt.model"] != stt.model:
             stt.model = changes["stt.model"]
             # apply now only if the model manager already exists (session started)
@@ -165,6 +199,7 @@ class Pipeline:
             min_speech_ms=self.config.vad.min_speech_ms,
             max_silence_ms=self.config.vad.max_silence_ms,
             padding_ms=self.config.vad.padding_ms,
+            enforce_max_segment=self.config.vad.enforce_max_segment,
             max_segment_ms=self.config.vad.max_segment_ms,
         )
         s = self.config.stt
@@ -175,6 +210,8 @@ class Pipeline:
             beam_size=s.beam_size,
             language=s.language,
             cpu_threads=s.cpu_threads,
+            download_root=s.download_root,
+            models_dir=s.models_dir,
         )
         self._sentence_builder = SentenceBuilder()
         t = self.config.translation
@@ -266,12 +303,25 @@ class Pipeline:
             logger.info("audio_producer done")
 
     async def _vad_stage(self) -> None:
+        # 调试开关:开启后,每段切出来的语音段写到 wav,便于人工听检切片效果
+        dump_enabled = self.config.vad.dump_segments
+        dump_dir = self.config.vad.dump_dir
+
+        def _maybe_dump(seg: SpeechSegment) -> None:
+            if not dump_enabled:
+                return
+            self._seg_dump_counter += 1
+            path = save_segment_wav(seg, dump_dir, self._seg_dump_counter)
+            if path is not None:
+                logger.info(f"Dumped segment #{self._seg_dump_counter} -> {path}")
+
         try:
             while True:
                 chunk = await self._audio_q.get()
                 if chunk is _SENTINEL:
                     seg = self._seg_builder.flush()
                     if seg is not None:
+                        _maybe_dump(seg)
                         await self._seg_q.put(seg)
                     break
                 if not isinstance(chunk, AudioChunk):
@@ -282,6 +332,7 @@ class Pipeline:
                     logger.error(f"VAD error: {exc}")
                     continue
                 if seg is not None:
+                    _maybe_dump(seg)
                     await self._seg_q.put(seg)
         finally:
             await self._seg_q.put(_SENTINEL)

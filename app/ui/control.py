@@ -34,7 +34,7 @@ class ControlWindow(QWidget):
         self._callbacks = callbacks
         self._running = False
         self.setWindowTitle("Live Translator")
-        self.setFixedSize(360, 290)
+        self.setFixedSize(520, 310)
 
         self._status = QLabel("Idle")
         self._log = QTextEdit()
@@ -45,6 +45,8 @@ class ControlWindow(QWidget):
         btn_export = QPushButton("Export SRT")
         btn_settings = QPushButton("Settings")
         btn_quit = QPushButton("Quit")
+        btn_export.setMinimumWidth(96)
+        btn_settings.setMinimumWidth(84)
 
         btn_start.clicked.connect(self._on_start)
         btn_stop.clicked.connect(self._on_stop)
@@ -57,6 +59,7 @@ class ControlWindow(QWidget):
         self._btn_stop.setEnabled(False)
 
         row = QHBoxLayout()
+        row.setSpacing(8)
         row.addWidget(btn_start)
         row.addWidget(btn_stop)
         row.addWidget(btn_export)

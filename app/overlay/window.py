@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from typing import Callable, List, Optional
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtWidgets import QApplication, QWidget
 
 from app.config.manager import OverlayConfig
 from app.models.data import OverlayItem
@@ -64,16 +64,49 @@ class OverlayWindow(QWidget):
 
         width = self._cfg.width
         if self._cfg.position_x is not None and self._cfg.position_y is not None:
-            self.setGeometry(self._cfg.position_x, self._cfg.position_y, width, 200)
+            self._set_visible_geometry(self._cfg.position_x, self._cfg.position_y, width, 200)
         else:
             # default: bottom-center of the primary screen
-            screen = self.screen().availableGeometry() if self.screen() else None
+            screen = self._available_geometry()
             if screen:
                 x = screen.x() + (screen.width() - width) // 2
                 y = screen.y() + screen.height() - 220
-                self.setGeometry(x, y, width, 200)
+                self._set_visible_geometry(x, y, width, 200)
             else:
                 self.resize(width, 200)
+        logger.info(f"Overlay geometry set to {self.geometry().getRect()}")
+
+    def _available_geometry(self, x: int | None = None, y: int | None = None):
+        app = QApplication.instance()
+        if app is None:
+            return None
+        screen = QApplication.screenAt(QPoint(x or 0, y or 0)) or QApplication.primaryScreen()
+        return screen.availableGeometry() if screen else None
+
+    def _set_visible_geometry(self, x: int, y: int, width: int, height: int) -> None:
+        screen = self._available_geometry(x, y)
+        if screen is None:
+            self.setGeometry(x, y, width, height)
+            return
+
+        width = min(width, screen.width())
+        height = min(height, screen.height())
+        margin = 16
+        min_x = screen.x() + margin
+        min_y = screen.y() + margin
+        max_x = screen.x() + screen.width() - width - margin
+        max_y = screen.y() + screen.height() - height - margin
+        if max_x < min_x:
+            min_x = max_x = screen.x()
+        if max_y < min_y:
+            min_y = max_y = screen.y()
+        clamped_x = max(min_x, min(x, max_x))
+        clamped_y = max(min_y, min(y, max_y))
+        if (clamped_x, clamped_y) != (x, y):
+            logger.warning(
+                f"Overlay position ({x}, {y}) was off-screen; clamped to ({clamped_x}, {clamped_y})"
+            )
+        self.setGeometry(clamped_x, clamped_y, width, height)
 
     # ---- live updates from settings -------------------------------------- #
     def set_opacity(self, opacity: int) -> None:

@@ -15,6 +15,7 @@ env/
 data/
 logs/
 exports/
+tmp/
 
 # 本地工具/缓存目录
 .workbuddy/
