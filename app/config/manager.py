@@ -21,7 +21,18 @@ logger = get_logger("config")
 
 # Whisper model sizes exposed in the settings UI (kept here so the UI can list
 # them without importing the heavy STT module / torch).
-SUPPORTED_MODELS: list[str] = ["tiny", "base", "small", "medium", "large-v3"]
+SUPPORTED_MODELS: list[str] = [
+    "tiny",
+    "tiny.en",
+    "base",
+    "base.en",
+    "small",
+    "small.en",
+    "models/faster-whisper-small.en",
+    "medium",
+    "medium.en",
+    "large-v3",
+]
 
 
 # --------------------------------------------------------------------------- #

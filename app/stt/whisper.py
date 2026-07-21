@@ -45,14 +45,36 @@ class FasterWhisperProvider(STTProvider):
         device = self._resolve_device()
         compute_type = self._resolve_compute_type(device)
         logger.info(f"Loading Whisper model '{self.model_name}' on {device} ({compute_type})")
-        self._model = WhisperModel(
-            self.model_name,
-            device=device,
-            compute_type=compute_type,
-            cpu_threads=self.cpu_threads or 0,
-            download_root=self.download_root,
-            num_workers=1,
-        )
+        try:
+            self._model = WhisperModel(
+                self.model_name,
+                device=device,
+                compute_type=compute_type,
+                cpu_threads=self.cpu_threads or 0,
+                download_root=self.download_root,
+                num_workers=1,
+            )
+        except ValueError as exc:
+            if (
+                self.compute_type == "auto"
+                and device == "cuda"
+                and compute_type == "float16"
+                and "float16 compute type" in str(exc)
+            ):
+                logger.warning(
+                    "CUDA backend does not support float16 efficiently; retrying Whisper with int8"
+                )
+                compute_type = "int8"
+                self._model = WhisperModel(
+                    self.model_name,
+                    device=device,
+                    compute_type=compute_type,
+                    cpu_threads=self.cpu_threads or 0,
+                    download_root=self.download_root,
+                    num_workers=1,
+                )
+            else:
+                raise
         logger.info(f"Whisper model loaded (device={device})")
 
     def shutdown(self) -> None:

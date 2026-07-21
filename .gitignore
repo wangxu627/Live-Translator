@@ -20,6 +20,7 @@ exports/
 .workbuddy/
 
 # 模型权重缓存(如误放入仓库)
+models/
 *.bin
 *.pt
 *.onnx
