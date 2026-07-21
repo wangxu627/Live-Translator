@@ -1,0 +1,55 @@
+audio:
+  sample_rate: 16000
+  chunk_duration: 1.0
+  device_index: null
+  channels: 1
+stt:
+  provider: faster-whisper
+  model: large-v3
+  beam_size: 5
+  language: en
+  compute_type: auto
+  cpu_threads: 0
+  device: auto
+vad:
+  enabled: true
+  threshold: 0.5
+  min_speech_ms: 250
+  max_silence_ms: 600
+  padding_ms: 300
+  max_segment_ms: 8000
+subtitle:
+  max_visible: 8
+  dedup_enabled: true
+  dedup_threshold: 0.85
+translation:
+  enabled: false
+  provider: openai
+  api_base: https://api.openai.com/v1
+  api_key: ''
+  model: gpt-4.1-mini
+  target_language: zh
+  timeout: 5.0
+  max_retries: 3
+  retry_backoff: 0.5
+overlay:
+  font_size: 26
+  opacity: 90
+  max_lines: 8
+  position_x: 1270
+  position_y: 1172
+  width: 900
+  always_on_top: true
+  font_family: Microsoft YaHei
+history:
+  enabled: true
+  db_path: data/subtitles.db
+  max_records: 10000
+logging:
+  level: INFO
+  dir: logs
+  rotation: 10 MB
+  retention: 5
+exporter:
+  default_format: srt
+  out_dir: exports

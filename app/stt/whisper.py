@@ -1,0 +1,108 @@
+"""faster-whisper STT provider (T012).
+
+Implements :class:`app.stt.base.STTProvider`. Heavy deps (torch, faster_whisper) are
+imported lazily inside ``initialize`` so the module is importable without a GPU / ML
+runtime (important for tests and UI import).
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+import numpy as np
+
+from app.models.data import RecognitionResult, SpeechSegment
+from app.stt.base import STTProvider
+from app.utils.logging import get_logger
+
+logger = get_logger("stt")
+
+
+class FasterWhisperProvider(STTProvider):
+    def __init__(
+        self,
+        model_name: str = "large-v3",
+        device: str = "auto",
+        compute_type: str = "auto",
+        beam_size: int = 5,
+        language: str = "en",
+        cpu_threads: int = 0,
+        download_root: Optional[str] = None,
+    ):
+        self.model_name = model_name
+        self.device = device
+        self.compute_type = compute_type
+        self.beam_size = beam_size
+        self.language = language
+        self.cpu_threads = cpu_threads
+        self.download_root = download_root
+        self._model = None
+
+    # ---- lifecycle -------------------------------------------------------- #
+    def initialize(self) -> None:
+        from faster_whisper import WhisperModel
+
+        device = self._resolve_device()
+        compute_type = self._resolve_compute_type(device)
+        logger.info(f"Loading Whisper model '{self.model_name}' on {device} ({compute_type})")
+        self._model = WhisperModel(
+            self.model_name,
+            device=device,
+            compute_type=compute_type,
+            cpu_threads=self.cpu_threads or 0,
+            download_root=self.download_root,
+            num_workers=1,
+        )
+        logger.info(f"Whisper model loaded (device={device})")
+
+    def shutdown(self) -> None:
+        self._model = None
+
+    # ---- helpers ---------------------------------------------------------- #
+    def _resolve_device(self) -> str:
+        if self.device != "auto":
+            return self.device
+        # 惰性导入,避免与 app.stt.manager 之间的循环导入
+        from app.stt.manager import detect_cuda
+
+        return "cuda" if detect_cuda() else "cpu"
+
+    def _resolve_compute_type(self, device: str) -> str:
+        if self.compute_type != "auto":
+            return self.compute_type
+        return "float16" if device == "cuda" else "int8"
+
+    # ---- transcription ---------------------------------------------------- #
+    def transcribe(self, segment: SpeechSegment) -> Optional[RecognitionResult]:
+        if self._model is None:
+            self.initialize()
+        audio = segment.pcm.astype(np.float32) / 32768.0
+        # 跳过静音/近静音段:异常采集(data discontinuity)或纯静音会让 Whisper 在空内容上
+        # 长时间空解码/幻觉,从而卡死整条管线。能量极低直接跳过。
+        if audio.size == 0 or float(np.sqrt(np.mean(audio ** 2))) < 0.005:
+            return None
+        try:
+            segments_gen, info = self._model.transcribe(
+                audio,
+                language=self.language,
+                beam_size=self.beam_size,
+                vad_filter=True,            # 内置 Silero VAD 过滤段内静音,防止空解码卡死
+                condition_on_previous_text=False,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.error(f"Whisper transcription failed: {exc}")
+            return None
+
+        parts = [s.text for s in segments_gen if s.text]
+        text = " ".join(p.strip() for p in parts).strip()
+        if not text:
+            return None
+
+        conf = float(getattr(info, "language_probability", 0.0) or 0.0)
+        return RecognitionResult(
+            text=text,
+            language=getattr(info, "language", self.language) or self.language,
+            confidence=conf,
+            begin_time=segment.start_time,
+            end_time=segment.end_time,
+        )

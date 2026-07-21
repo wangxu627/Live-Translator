@@ -1,0 +1,31 @@
+# Python 缓存与构建产物
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# 虚拟环境(含 2.4GB torch,切勿提交)
+.venv/
+venv/
+env/
+
+# 运行时数据与产物
+data/
+logs/
+exports/
+
+# 本地工具/缓存目录
+.workbuddy/
+
+# 模型权重缓存(如误放入仓库)
+*.bin
+*.pt
+*.onnx
+
+# 编辑器/系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
